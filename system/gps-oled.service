@@ -7,10 +7,44 @@ Wants=chrony.service
 ExecStart=/usr/local/bin/gps-oled
 Restart=always
 RestartSec=5
-# Unprivileged: /dev/i2c-* is group i2c on Pi OS; chronyc reads tracking
-# from chronyd over localhost, which needs no privileges.
+
+# Unprivileged. It needs only /dev/i2c-1 (group i2c on Pi OS) and chronyc's
+# UDP monitoring port on localhost (gps-oled runs "chronyc -h 127.0.0.1,::1";
+# chronyd's Unix socket is root/_chrony only, so it is not used).
 DynamicUser=yes
 SupplementaryGroups=i2c
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+UMask=0077
+
+# Devices: closed policy (still allows /dev/null etc.) plus the I2C bus.
+# Not PrivateDevices=, which would hide /dev/i2c-1.
+DevicePolicy=closed
+DeviceAllow=/dev/i2c-1 rw
+
+ProtectSystem=strict
+ProtectHome=yes
+ProtectProc=invisible
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+SystemCallArchitectures=native
+
+# Network: loopback only, for chronyc. Not PrivateNetwork=, which would cut
+# chronyc off from chronyd.
+RestrictAddressFamilies=AF_INET AF_INET6
+IPAddressAllow=localhost
+IPAddressDeny=any
 
 [Install]
 WantedBy=multi-user.target

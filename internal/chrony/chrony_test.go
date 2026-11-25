@@ -1,6 +1,10 @@
 package chrony
 
-import "testing"
+import (
+	"context"
+	"os"
+	"testing"
+)
 
 // lineLocal and lineUnsync were captured from chronyc 4.6.1 (Debian trixie)
 // against a test chronyd; linePPS and lineNetwork are hand-made in the same format.
@@ -57,5 +61,20 @@ func TestFormatOffset(t *testing.T) {
 		if got := FormatOffset(in); got != want {
 			t.Errorf("FormatOffset(%g) = %q want %q", in, got, want)
 		}
+	}
+}
+
+func TestQueryArgs(t *testing.T) {
+	fake := t.TempDir() + "/chronyc"
+	script := "#!/bin/sh\n[ \"$*\" = \"-h 127.0.0.1,::1 -c tracking\" ] || { echo \"bad args: $*\" >&2; exit 2; }\necho '" + linePPS + "'\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Query(context.Background(), fake)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.GPSLocked() {
+		t.Fatalf("got %+v", got)
 	}
 }

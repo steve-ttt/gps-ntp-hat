@@ -78,6 +78,14 @@ NMEA's offset should be near 0 relative to PPS; if not, add the difference to
 - **No `local`:** without GPS and network, clients see the server unsynchronised.
 - chronyc monitoring stays on UDP 323, localhost only; gps-oled needs it.
 
+## gps-oled service
+`gps-oled.service` runs as a dynamic unprivileged user in group `i2c`, with no
+capabilities, `DevicePolicy=closed` plus `DeviceAllow=/dev/i2c-1 rw`, a
+read-only system, `@system-service` syscalls, and IPv4/IPv6 to localhost only.
+It reads status with `chronyc -h 127.0.0.1,::1 -c tracking` (UDP 323), because
+chronyd's Unix socket is not open to unprivileged users. If you pass a
+different `-bus`, change `DeviceAllow=` to match.
+
 ## gps-oled flags
 `-bus /dev/i2c-1 -addr 0x3C -rotate180 -local -status-every 5s -chronyc chronyc`.
 Use `-rotate180` if the text is upside down. Edit `ExecStart` in the unit to set them.

@@ -36,11 +36,12 @@ func ParseTracking(line string) (Tracking, error) {
 	return Tracking{RefName: f[1], Stratum: st, LastOffset: off, Leap: f[13]}, nil
 }
 
-// Query runs `<chronyc> -c tracking` with a timeout.
+// Query runs `<chronyc> -h 127.0.0.1,::1 -c tracking` with a timeout.
+// UDP on localhost works unprivileged; chronyd's Unix socket does not.
 func Query(ctx context.Context, chronyc string) (Tracking, error) {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, chronyc, "-c", "tracking").Output()
+	out, err := exec.CommandContext(ctx, chronyc, "-h", "127.0.0.1,::1", "-c", "tracking").Output()
 	if err != nil {
 		return Tracking{}, fmt.Errorf("chronyc: %w", err)
 	}
