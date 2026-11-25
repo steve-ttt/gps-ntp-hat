@@ -1,0 +1,16 @@
+[Unit]
+Description=gps-ntp-hat OLED clock and NTP status
+After=chrony.service
+Wants=chrony.service
+
+[Service]
+ExecStart=/usr/local/bin/gps-oled
+Restart=always
+RestartSec=5
+# Unprivileged: /dev/i2c-* is group i2c on Pi OS; chronyc reads tracking
+# from chronyd over localhost, which needs no privileges.
+DynamicUser=yes
+SupplementaryGroups=i2c
+
+[Install]
+WantedBy=multi-user.target

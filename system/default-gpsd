@@ -1,0 +1,9 @@
+# /etc/default/gpsd for gps-ntp-hat (Quectel L86-M33 on the Pi's PL011/UART0).
+# /dev/ttyAMA0 is GPIO14/15 on a Pi 4 with dtoverlay=disable-bt (or miniuart-bt)
+# and on a Pi 5 with dtparam=uart0=on.
+START_DAEMON="true"
+USBAUTO="false"
+DEVICES="/dev/ttyAMA0"
+# -n: poll the GPS at boot without waiting for a client (chrony needs SHM 0).
+# -s 9600: the L86 default baud rate; skips autobaud.
+GPSD_OPTIONS="-n -s 9600"
