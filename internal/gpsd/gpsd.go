@@ -54,14 +54,15 @@ func (a *Antenna) set(s string, at time.Time) {
 	a.mu.Unlock()
 }
 
-// Flag is "ANT <status>" when a fresh status other than OK was seen, else "".
+// Flag is "ANT SHORT" when a fresh SHORT status was seen, else "". OPEN
+// (no external antenna, internal patch in use) is the HAT's normal state.
 func (a *Antenna) Flag(now time.Time) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.status == "" || a.status == "OK" || now.Sub(a.at) > Stale {
+	if a.status != "SHORT" || now.Sub(a.at) > Stale {
 		return ""
 	}
-	return "ANT " + a.status
+	return "ANT SHORT"
 }
 
 // Watch subscribes to gpsd's NMEA stream at addr and records antenna

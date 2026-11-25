@@ -8,9 +8,9 @@ or external active antenna on SMA, 0.91" OLED).
 - **gps-oled** (Go, no third-party deps) shows UTC time, the date and chrony's
   health on the OLED: `S1 PPS -34ns` when locked to GPS, `!…` when on another
   source, `HOLD 12m PPS` when the last clock update is over 60 s old (holdover;
-  age of the last update), `NO SYNC` / `chrony?` otherwise. `ANT OPEN` /
-  `ANT SHORT` replaces the time zone on the date line when the L86 reports that
-  antenna status (see Antenna status).
+  age of the last update), `NO SYNC` / `chrony?` otherwise. `ANT SHORT`
+  replaces the time zone on the date line when the L86 reports that
+  antenna fault (see Antenna status).
 
 ## Hardware assumptions (rev C schematic)
 | What | Where |
@@ -156,8 +156,8 @@ antenna in use), `OPEN` (none or poor contact: internal patch in use) or
 `SHORT` (shorted: back on the patch). gps-oled reads it from gpsd's
 pass-through NMEA (`?WATCH={"enable":true,"nmea":true}` on
 127.0.0.1:2947; gpsd stays read-only with `-b`, no PMTK writes) and shows
-`ANT OPEN` / `ANT SHORT` for any status but OK seen in the last 10 s. With
-only the internal patch (no SMA antenna) `ANT OPEN` stays on; that is normal.
+`ANT SHORT` only when SHORT was seen in the last 10 s. OPEN is not shown: the
+HAT ships patch-only, so OPEN is its normal state.
 By hand: `gpspipe -r | grep ANTSTATUS` (package gpsd-clients).
 
 GPIO17 (AADET_N) is **not read**: the L86 only guarantees 1.3 V for its high

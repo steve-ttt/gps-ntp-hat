@@ -50,9 +50,11 @@ func TestFlag(t *testing.T) {
 	if f := a.Flag(now); f != "" {
 		t.Errorf("unset: %q", f)
 	}
-	a.set("OK", now)
-	if f := a.Flag(now); f != "" {
-		t.Errorf("OK: %q", f)
+	for _, s := range []string{"OK", "OPEN"} {
+		a.set(s, now)
+		if f := a.Flag(now); f != "" {
+			t.Errorf("%s: %q", s, f)
+		}
 	}
 	a.set("SHORT", now)
 	if f := a.Flag(now.Add(Stale)); f != "ANT SHORT" {
@@ -80,7 +82,8 @@ func TestWatch(t *testing.T) {
 		req, _ := bufio.NewReader(c).ReadString('\n')
 		got <- req
 		c.Write([]byte("{\"class\":\"VERSION\",\"release\":\"3.25\"}\r\n" +
-			"$GPGLL,,,,,111023.623,V,N*7D\r\n$GPTXT,01,01,02,ANTSTATUS=OPEN*2B\r\n"))
+			"$GPGLL,,,,,111023.623,V,N*7D\r\n$GPTXT,01,01,02,ANTSTATUS=OPEN*2B\r\n" +
+			withSum("GPTXT,01,01,02,ANTSTATUS=SHORT") + "\r\n"))
 		time.Sleep(time.Second)
 	}()
 	var a Antenna
@@ -93,7 +96,7 @@ func TestWatch(t *testing.T) {
 	for i := 0; i < 100 && a.Flag(time.Now()) == ""; i++ {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if f := a.Flag(time.Now()); f != "ANT OPEN" {
+	if f := a.Flag(time.Now()); f != "ANT SHORT" {
 		t.Fatalf("flag %q", f)
 	}
 }
