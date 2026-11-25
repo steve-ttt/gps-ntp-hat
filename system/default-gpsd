@@ -5,5 +5,7 @@ START_DAEMON="true"
 USBAUTO="false"
 DEVICES="/dev/ttyAMA0"
 # -n: poll the GPS at boot without waiting for a client (chrony needs SHM 0).
+# -b: read-only; gpsd never writes to (reconfigures) the L86.
 # -s 9600: the L86 default baud rate; skips autobaud.
-GPSD_OPTIONS="-n -s 9600"
+# Do not add -r: it would let gpsd feed chrony time before it has a fix.
+GPSD_OPTIONS="-n -b -s 9600"
