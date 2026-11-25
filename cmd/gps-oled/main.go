@@ -12,15 +12,21 @@ import (
 	"time"
 
 	"gps-time-sw/internal/chrony"
+	"gps-time-sw/internal/gpsd"
 	"gps-time-sw/internal/oled"
 )
 
-// render draws one frame: big HH:MM:SS, the date, and the status line.
-func render(f *oled.FB, now time.Time, status string) {
+// render draws one frame: big HH:MM:SS, the date (with the antenna
+// flag, if any, in place of the zone), and the status line.
+func render(f *oled.FB, now time.Time, ant, status string) {
 	f.Clear()
 	clock := now.Format("15:04:05")
 	f.Text((oled.Width-oled.TextWidth(clock, 2))/2, 0, clock, 2)
-	f.Text(0, 16, now.Format("2006-01-02 MST"), 1)
+	date := now.Format("2006-01-02 MST")
+	if ant != "" {
+		date = now.Format("2006-01-02 ") + ant
+	}
+	f.Text(0, 16, date, 1)
 	f.Text(0, 24, status, 1)
 }
 
@@ -31,6 +37,7 @@ func main() {
 	local := flag.Bool("local", false, "show local time instead of UTC")
 	chronyc := flag.String("chronyc", "chronyc", "chronyc binary")
 	every := flag.Duration("status-every", 5*time.Second, "how often to query chronyd")
+	gpsdAddr := flag.String("gpsd", "127.0.0.1:2947", "gpsd address for the antenna status (empty: off)")
 	flag.Parse()
 
 	addr, err := strconv.ParseUint(*addrStr, 0, 7)
@@ -48,6 +55,11 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+
+	var ant gpsd.Antenna
+	if *gpsdAddr != "" {
+		go ant.Watch(ctx, *gpsdAddr, log.Printf)
+	}
 
 	var fb oled.FB
 	status := "starting"
@@ -68,7 +80,7 @@ func main() {
 		if *local {
 			shown = now.Local()
 		}
-		render(&fb, shown, status)
+		render(&fb, shown, ant.Flag(now), status)
 		if err := dev.Show(&fb); err != nil {
 			log.Print(err) // transient bus errors: keep going, systemd restarts us on exit
 		}
