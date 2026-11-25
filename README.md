@@ -57,8 +57,26 @@ Check: `sudo ppstest /dev/pps0`, `gpsmon`, `chronyc sources -v` (want `#* PPS`),
 
 **Calibrate the NMEA offset** once the GPS has a fix: in `chronyc sourcestats`,
 NMEA's offset should be near 0 relative to PPS; if not, add the difference to
-`offset 0.5` in the chrony conf. It must stay well inside ±0.5 s or PPS can
-lock to the wrong second.
+`offset 0.55` in the chrony conf. PPS only pairs with NMEA while that error
+(plus dispersion) stays under 0.4 s.
+
+## chrony policy (`system/chrony-gps-ntp-hat.conf`)
+- **Clients:** `allow` covers RFC 1918 (10/8, 172.16/12, 192.168/16) and IPv6
+  ULA (fc00::/7) only; edit for your network. `ratelimit interval 1 burst 16`
+  limits per IP address (hosts behind one NAT share it); `clientloglimit 1048576`
+  tracks up to 8192 client addresses.
+- **Cross-check:** `pool 2.debian.pool.ntp.org iburst maxsources 4`. If PPS
+  disagrees with most of the pool, chrony marks it a falseticker. The
+  Debian/Pi OS chrony.conf already has the same pool line; chrony skips addresses
+  already in use, so this only adds servers. Plain NTP can be spoofed too; for
+  stronger checks add an NTS server (e.g. `server time.cloudflare.com iburst nts`).
+- **No `minsources 2`:** offline, PPS would be the only selectable source and
+  chrony would stop updating the clock and serving time. Default 1 keeps
+  PPS-only operation working.
+- **`maxchange 0.1 1 3`:** after the first update, a correction over 100 ms is
+  ignored 3 times, then chronyd exits (Debian's unit does not restart it).
+- **No `local`:** without GPS and network, clients see the server unsynchronised.
+- chronyc monitoring stays on UDP 323, localhost only; gps-oled needs it.
 
 ## gps-oled flags
 `-bus /dev/i2c-1 -addr 0x3C -rotate180 -local -status-every 5s -chronyc chronyc`.
