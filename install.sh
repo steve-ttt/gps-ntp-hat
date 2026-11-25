@@ -52,6 +52,9 @@ put 0644 system/modules-i2c-dev.conf /etc/modules-load.d/gps-ntp-hat-i2c-dev.con
 modprobe i2c-dev || warn "could not load i2c-dev"
 put 0755 "$bin" /usr/local/bin/gps-oled
 put 0644 system/gps-oled.service /etc/systemd/system/gps-oled.service
+put 0755 system/gps-ntp-holdover /usr/local/sbin/gps-ntp-holdover
+put 0644 system/gps-ntp-holdover.service /etc/systemd/system/gps-ntp-holdover.service
+put 0644 system/gps-ntp-holdover.timer /etc/systemd/system/gps-ntp-holdover.timer
 
 # chrony: our own complete config (offline, GPS only). Check it before
 # pointing chronyd at it via /etc/default/chrony; the stock chrony.conf
@@ -78,8 +81,8 @@ systemctl mask --now serial-getty@ttyAMA0.service
 $pi5 || systemctl mask --now serial-getty@serial0.service
 
 systemctl daemon-reload
-systemctl enable gpsd.service chrony.service gps-oled.service
-systemctl restart gpsd.service chrony.service gps-oled.service
+systemctl enable gpsd.service chrony.service gps-oled.service gps-ntp-holdover.timer
+systemctl restart gpsd.service chrony.service gps-oled.service gps-ntp-holdover.timer
 
 # Boot config is left to you; report what is missing.
 cfg=/boot/firmware/config.txt

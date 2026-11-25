@@ -1,0 +1,22 @@
+#!/bin/bash
+# gps-ntp-holdover: end GPS holdover after HOLDOVER_SECS (default 4 h).
+#
+# When the GPS goes away, chronyd 4.6 stays "synchronised" (stratum 1, leap
+# normal) indefinitely and serves its free-running clock; only the root
+# dispersion grows (chrony 4.6.1: sources.c "no selectable sources" does not
+# unsynchronise; reference.c get_root_dispersion). Once the last clock update
+# is older than HOLDOVER_SECS, "chronyc reset sources" drops all measurements
+# so chronyd answers with leap 3 (unsynchronised) until the GPS is back.
+# Run as root (the reset needs chronyd's Unix socket) by gps-ntp-holdover.timer.
+set -euo pipefail
+max=${HOLDOVER_SECS:-14400}
+
+out=$(chronyc -c tracking)
+IFS=, read -r _ _ stratum reftime _ _ _ _ _ _ _ _ _ leap <<<"$out"
+[[ $stratum != 0 && $leap != "Not synchronised" ]] || exit 0
+
+age=$(($(date +%s) - ${reftime%.*}))
+if ((age > max)); then
+	echo "no clock update for ${age}s (limit ${max}s): resetting sources, now unsynchronised"
+	chronyc reset sources
+fi

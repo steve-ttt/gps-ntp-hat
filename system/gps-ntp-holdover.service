@@ -1,0 +1,16 @@
+[Unit]
+Description=gps-ntp-hat: report unsynchronised after the GPS holdover window
+After=chrony.service
+
+[Service]
+Type=oneshot
+# Holdover window in seconds (4 h). See README "Holdover".
+Environment=HOLDOVER_SECS=14400
+ExecStart=/usr/local/sbin/gps-ntp-holdover
+# Root only for chronyd's Unix command socket; chronyc also creates its
+# own reply socket in /run/chrony.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/run/chrony
+ProtectHome=yes
+PrivateTmp=yes
