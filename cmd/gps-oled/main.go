@@ -60,7 +60,7 @@ func main() {
 				status = "chrony?"
 				log.Print(err)
 			} else {
-				status = t.Summary()
+				status = t.Summary(time.Now())
 			}
 			now = time.Now()
 		}

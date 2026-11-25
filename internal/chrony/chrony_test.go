@@ -4,7 +4,11 @@ import (
 	"context"
 	"os"
 	"testing"
+	"time"
 )
+
+// refNow is the ref time of the sample lines.
+var refNow = time.Unix(1795577947, 0)
 
 // lineLocal and lineUnsync were captured from chronyc 4.6.1 (Debian trixie)
 // against a test chronyd; linePPS and lineNetwork are hand-made in the same format.
@@ -23,10 +27,10 @@ func TestParseTracking(t *testing.T) {
 		locked  bool
 		summary string
 	}{
-		{lineLocal, Tracking{"", 1, 0, "Normal"}, true, false, "!S1 ? +0ns"},
-		{lineUnsync, Tracking{"", 0, 0, "Not synchronised"}, false, false, "NO SYNC"},
-		{linePPS, Tracking{"PPS", 1, -34e-9, "Normal"}, true, true, "S1 PPS -34ns"},
-		{lineNetwork, Tracking{"192.168.1.1", 3, 0.0023, "Normal"}, true, false, "!S3 192.168.1.1 +2.3ms"},
+		{lineLocal, Tracking{"", 1, 1795577947.735869052, 0, "Normal"}, true, false, "!S1 ? +0ns"},
+		{lineUnsync, Tracking{"", 0, 0, 0, "Not synchronised"}, false, false, "NO SYNC"},
+		{linePPS, Tracking{"PPS", 1, 1795577947.000000001, -34e-9, "Normal"}, true, true, "S1 PPS -34ns"},
+		{lineNetwork, Tracking{"192.168.1.1", 3, 1795577947.0, 0.0023, "Normal"}, true, false, "!S3 192.168.1.1 +2.3ms"},
 	}
 	for _, c := range cases {
 		got, err := ParseTracking(c.line)
@@ -39,7 +43,7 @@ func TestParseTracking(t *testing.T) {
 		if got.Synced() != c.synced || got.GPSLocked() != c.locked {
 			t.Errorf("%+v: synced=%v locked=%v", got, got.Synced(), got.GPSLocked())
 		}
-		if s := got.Summary(); s != c.summary {
+		if s := got.Summary(refNow.Add(10 * time.Second)); s != c.summary {
 			t.Errorf("summary %q want %q", s, c.summary)
 		}
 	}
@@ -76,5 +80,23 @@ func TestQueryArgs(t *testing.T) {
 	}
 	if !got.GPSLocked() {
 		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestHoldover(t *testing.T) {
+	tr, err := ParseTracking(linePPS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cases := map[time.Duration]string{
+		59 * time.Second:               "S1 PPS -34ns",
+		61 * time.Second:               "HOLD 1m PPS",
+		2*time.Hour + 5*time.Minute:    "HOLD 2h05m PPS",
+		3*24*time.Hour + 5*time.Minute: "HOLD 3d PPS",
+	}
+	for age, want := range cases {
+		if got := tr.Summary(refNow.Add(age)); got != want {
+			t.Errorf("age %v: %q want %q", age, got, want)
+		}
 	}
 }

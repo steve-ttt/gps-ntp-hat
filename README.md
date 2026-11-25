@@ -6,7 +6,8 @@ Pi-side software for the **gps-ntp-hat rev B** (Quectel L86-M33 GPS + 1PPS, 0.91
   second numbers from NMEA via **gpsd** (shared memory).
 - **gps-oled** (Go, no third-party deps) shows UTC time, the date and chrony's
   health on the OLED: `S1 PPS -34ns` when locked to GPS, `!…` when on another
-  source, `NO SYNC` / `chrony?` otherwise.
+  source, `HOLD 12m PPS` when the last clock update is over 60 s old (holdover;
+  age of the last update), `NO SYNC` / `chrony?` otherwise.
 
 ## Hardware assumptions (rev B schematic)
 | What | Where |
@@ -108,6 +109,36 @@ in `/etc/default/chrony`.
   tracks up to 8192 client addresses.
 - **No `local`:** without GPS, clients must see the server unsynchronised.
 - chronyc monitoring stays on UDP 323, localhost only; gps-oled needs it.
+
+## Holdover (GPS lost) and boot
+- **What chrony 4.6 does on its own:** when PPS/NMEA stop, it logs "Can't
+  synchronise: no selectable sources" but stays synchronised (stratum 1,
+  leap normal, ref PPS) for ever, serving its free-running clock. Only the
+  root dispersion grows, by skew + residual frequency + `maxclockerror`
+  (default 1 ppm) per second (reference.c `get_root_dispersion`; seen in a
+  test run as 1 us/s). Clients drop a server by root distance: ntpd at 1.5 s,
+  chrony at 3 s, systemd-timesyncd at 5 s, so at 1 ppm they would keep
+  following a stale clock for about 17, 35 and 58 days.
+- **Holdover window: 4 hours.** `gps-ntp-holdover.timer` checks every 5 min;
+  once chronyd's last clock update is older than `HOLDOVER_SECS` (14400 in
+  `gps-ntp-holdover.service`) it runs `chronyc reset sources`, which drops
+  all measurements and makes chronyd unsynchronised: clients get leap 3 /
+  stratum 0 and ignore it until the GPS is back, then it resyncs on its own.
+  Why 4 h: a Pi's crystal is not temperature compensated; with a typical
+  frequency wander of 1-2 ppm (estimate, not measured on this board) the
+  error stays under about 30 ms. Change `HOLDOVER_SECS` and
+  `systemctl daemon-reload` to pick another window; `systemctl disable --now
+  gps-ntp-holdover.timer` turns it off (then chrony's behaviour above applies).
+  `local` is not used: it would do the opposite (keep answering as synchronised).
+- **Boot with no network and no RTC:** Pi OS restores the last saved time
+  with fake-hwclock (Pi 5: from its RTC), so the clock starts minutes to days
+  behind. chronyd answers leap 3 / stratum 0 until it is synchronised. NMEA
+  stays `noselect` but still numbers the PPS seconds (whole seconds included),
+  so the first PPS update carries the full error and `makestep 1 3` steps the
+  clock (a test run with the clock 1 h off selected PPS and stepped by
+  3600 s). gpsd and chrony need no network (gpsd.service only orders itself
+  after chrony; its socket is loopback only). `chrony-wait.service` is not
+  enabled by Debian; if enabled it delays boot up to 3 min without GPS.
 
 ## gps-oled service
 `gps-oled.service` runs as a dynamic unprivileged user in group `i2c`, with no
