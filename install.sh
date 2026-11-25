@@ -23,8 +23,15 @@ esac
 bin=bin/gps-oled-linux-$arch
 [[ -x $bin ]] || die "missing $bin; run 'make cross' (any machine with Go) and copy bin/ here"
 
-apt-get update
-apt-get install -y --no-install-recommends gpsd chrony pps-tools i2c-tools
+# apt only runs if a package is missing (the Pi itself runs offline).
+missing=()
+for p in gpsd chrony pps-tools i2c-tools; do
+	dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q '^install ok installed$' || missing+=("$p")
+done
+if ((${#missing[@]})); then
+	apt-get update
+	apt-get install -y --no-install-recommends "${missing[@]}"
+fi
 
 # put MODE SRC DST: install SRC as DST; if DST exists and differs, show the
 # diff and keep the old file as DST.<timestamp>.bak first.
@@ -46,21 +53,24 @@ modprobe i2c-dev || warn "could not load i2c-dev"
 put 0755 "$bin" /usr/local/bin/gps-oled
 put 0644 system/gps-oled.service /etc/systemd/system/gps-oled.service
 
-# chrony: install the drop-in, then check the merged config before restarting.
-grep -qs '^confdir /etc/chrony/conf.d' /etc/chrony/chrony.conf ||
-	warn "/etc/chrony/chrony.conf has no 'confdir /etc/chrony/conf.d'; add it"
-conf=/etc/chrony/conf.d/gps-ntp-hat.conf
+# chrony: our own complete config (offline, GPS only). Check it before
+# pointing chronyd at it via /etc/default/chrony; the stock chrony.conf
+# (pool, sources.d, DHCP servers) is left untouched but no longer read.
+conf=/etc/chrony/gps-ntp-hat.conf
 existed=false
 [[ -e $conf ]] && existed=true
-put 0644 system/chrony-gps-ntp-hat.conf "$conf"
-if ! chronyd -p -f /etc/chrony/chrony.conf >/dev/null; then
+put 0644 system/chrony.conf "$conf"
+if ! chronyd -p -f "$conf" >/dev/null; then
 	if [[ -e $conf.$stamp.bak ]]; then
 		mv "$conf.$stamp.bak" "$conf"
 	elif ! $existed; then
 		rm -f "$conf"
 	fi
-	die "chronyd -p rejected the merged chrony config; $conf reverted, nothing restarted"
+	die "chronyd -p rejected $conf; reverted it, nothing restarted"
 fi
+put 0644 system/default-chrony /etc/default/chrony
+systemctl is-enabled --quiet chrony-wait.service 2>/dev/null &&
+	warn "chrony-wait.service is enabled: with no GPS fix it delays boot by up to 3 minutes"
 
 # No login prompt on the GPS UART (ttyAMA0). On a Pi 5, serial0 is the
 # separate debug UART, so its getty is left alone.

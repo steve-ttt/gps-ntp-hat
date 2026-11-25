@@ -52,16 +52,18 @@ make cross            # on any machine with Go; makes bin/gps-oled-linux-{arm64,
 # copy this directory (with bin/) to the Pi, then on the Pi:
 sudo ./install.sh
 ```
-It runs `apt-get update` and installs gpsd, chrony, pps-tools and i2c-tools
-(on Pi OS chrony replaces systemd-timesyncd). It writes `/etc/default/gpsd`,
-`/etc/chrony/conf.d/gps-ntp-hat.conf`, `/etc/modules-load.d/gps-ntp-hat-i2c-dev.conf`,
-`/usr/local/bin/gps-oled` and `gps-oled.service`. Before replacing a file that
-differs it prints a diff and keeps the old one as `<file>.<timestamp>.bak`.
-It checks the merged chrony config with `chronyd -p` and, if that fails, puts
-the old drop-in back and stops before restarting anything. Then it masks the
-serial getty on the GPS UART, enables and restarts the services, and warns
-about missing boot settings (PPS overlay with `gpiopin=4` or `18`, I2C, UART,
-`enable_uart=1` on Pi 4, serial console in cmdline.txt). Re-running is safe.
+It installs gpsd, chrony, pps-tools and i2c-tools with apt only if one is
+missing (so it also runs on a Pi that is already offline; on Pi OS chrony
+replaces systemd-timesyncd). It writes `/etc/default/gpsd`,
+`/etc/default/chrony`, `/etc/chrony/gps-ntp-hat.conf`,
+`/etc/modules-load.d/gps-ntp-hat-i2c-dev.conf`, `/usr/local/bin/gps-oled` and
+`gps-oled.service`. Before replacing a file that differs it prints a diff and
+keeps the old one as `<file>.<timestamp>.bak`. It checks the chrony config
+with `chronyd -p` and, if that fails, puts the old one back and stops before
+restarting anything. Then it masks the serial getty on the GPS UART, enables
+and restarts the services, and warns about missing boot settings (PPS overlay
+with `gpiopin=4` or `18`, I2C, UART, `enable_uart=1` on Pi 4, serial console
+in cmdline.txt) and about an enabled `chrony-wait.service`. Re-running is safe.
 The binary is always `bin/gps-oled-linux-<arch>` from `make cross`.
 
 Check: `sudo ppstest /dev/pps0`, `gpsmon`, `chronyc sources -v` (want `#* PPS`),
@@ -72,22 +74,39 @@ NMEA's offset should be near 0 relative to PPS; if not, add the difference to
 `offset 0.55` in the chrony conf. PPS only pairs with NMEA while that error
 (plus dispersion) stays under 0.4 s.
 
-## chrony policy (`system/chrony-gps-ntp-hat.conf`)
+## chrony policy (offline stratum 1)
+The Pi has no upstream at all: no internet, no intranet servers. chronyd runs
+with its own complete config, `/etc/chrony/gps-ntp-hat.conf` (from
+`system/chrony.conf`), selected by `DAEMON_OPTS="-F 1 -f /etc/chrony/gps-ntp-hat.conf"`
+in `/etc/default/chrony`.
+- **Why not a drop-in:** the stock Debian/Pi OS `/etc/chrony/chrony.conf` has
+  `pool 2.debian.pool.ntp.org iburst`, `sourcedir /etc/chrony/sources.d` and
+  `sourcedir /run/chrony-dhcp`, which the package's DHCP hooks
+  (dhclient, NetworkManager) fill with NTP servers from DHCP. A conf.d drop-in
+  cannot remove those, so the LAN's DHCP server could silently add an upstream.
+  Our config is never merged with the stock file, which stays untouched.
+  To undo: restore `/etc/default/chrony.<timestamp>.bak` and restart chrony.
+- **Opt-in network cross-check** (not used by default): add to
+  `system/chrony.conf`, e.g. `server 192.168.1.10 iburst` or
+  `pool 2.debian.pool.ntp.org iburst maxsources 4`. If PPS disagrees with most
+  of those, chrony marks it a falseticker. Leave `minsources` at 1, or PPS
+  alone would stop serving when the network is down.
+- **Bad GPS jumps:** no `maxchange`. chronyd would either exit (server down)
+  or, with a negative ignore count, refuse every later large correction until
+  restarted, including the legitimate one after a long GPS outage (its counter
+  never resets, chrony 4.6.1 reference.c). With one time source there is no
+  way to tell a bad jump from a real correction, so the defences are: gpsd
+  feeds no time before 4 good fixes, PPS pairs with NMEA only within 0.4 s,
+  the refclock median filter drops outliers, `makestep 1 3` allows steps only
+  in the first 3 updates (then only slewing), and `logchange 0.01` logs every
+  correction over 10 ms to the journal. `maxslewrate` would not help clients:
+  chronyd answers with the corrected time while it slews (ntp_core.c,
+  LCL_ReadCookedTime).
 - **Clients:** `allow` covers RFC 1918 (10/8, 172.16/12, 192.168/16) and IPv6
   ULA (fc00::/7) only; edit for your network. `ratelimit interval 1 burst 16`
   limits per IP address (hosts behind one NAT share it); `clientloglimit 1048576`
   tracks up to 8192 client addresses.
-- **Cross-check:** `pool 2.debian.pool.ntp.org iburst maxsources 4`. If PPS
-  disagrees with most of the pool, chrony marks it a falseticker. The
-  Debian/Pi OS chrony.conf already has the same pool line; chrony skips addresses
-  already in use, so this only adds servers. Plain NTP can be spoofed too; for
-  stronger checks add an NTS server (e.g. `server time.cloudflare.com iburst nts`).
-- **No `minsources 2`:** offline, PPS would be the only selectable source and
-  chrony would stop updating the clock and serving time. Default 1 keeps
-  PPS-only operation working.
-- **`maxchange 0.1 1 3`:** after the first update, a correction over 100 ms is
-  ignored 3 times, then chronyd exits (Debian's unit does not restart it).
-- **No `local`:** without GPS and network, clients see the server unsynchronised.
+- **No `local`:** without GPS, clients must see the server unsynchronised.
 - chronyc monitoring stays on UDP 323, localhost only; gps-oled needs it.
 
 ## gps-oled service

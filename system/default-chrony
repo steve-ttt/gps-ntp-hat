@@ -1,0 +1,7 @@
+# /etc/default/chrony for gps-ntp-hat (installed by install.sh; the
+# original is kept as /etc/default/chrony.<timestamp>.bak).
+# -F 1: Debian's default seccomp filter.
+# -f: use the offline GPS config instead of /etc/chrony/chrony.conf, so the
+# stock pool, sources.d and DHCP-supplied NTP servers are never used.
+# To undo: restore the .bak (or drop the -f option) and restart chrony.
+DAEMON_OPTS="-F 1 -f /etc/chrony/gps-ntp-hat.conf"
