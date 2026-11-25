@@ -1,21 +1,30 @@
 # gps-time-sw
 
-Pi-side software for the **gps-ntp-hat rev B** (Quectel L86-M33 GPS + 1PPS, 0.91" OLED).
+Pi-side software for the **gps-ntp-hat rev C** (Quectel L86-M33 GPS + 1PPS, internal patch
+or external active antenna on SMA, 0.91" OLED).
 
 - **chrony** serves NTP as stratum 1: PPS edges from the kernel `pps-gpio` driver,
   second numbers from NMEA via **gpsd** (shared memory).
 - **gps-oled** (Go, no third-party deps) shows UTC time, the date and chrony's
   health on the OLED: `S1 PPS -34ns` when locked to GPS, `!…` when on another
   source, `HOLD 12m PPS` when the last clock update is over 60 s old (holdover;
-  age of the last update), `NO SYNC` / `chrony?` otherwise.
+  age of the last update), `NO SYNC` / `chrony?` otherwise. `ANT OPEN` /
+  `ANT SHORT` replaces the time zone on the date line when the L86 reports that
+  antenna status (see Antenna status).
 
-## Hardware assumptions (rev B schematic)
+## Hardware assumptions (rev C schematic)
 | What | Where |
 |---|---|
-| GPS UART, 9600 8N1, 3.3 V | Pi GPIO14 TXD (pin 8) → 1k → L86 RXD1; L86 TXD1 → GPIO15 RXD (pin 10); `/dev/ttyAMA0` |
+| GPS UART, 9600 8N1, 3.3 V | Pi GPIO14 TXD (pin 8) → R5 1k → L86 RXD1; L86 TXD1 → R9 33 Ω → GPIO15 RXD (pin 10); `/dev/ttyAMA0` |
 | 1PPS, rising edge, 100 ms | GPIO4 (pin 7) with JP2 1-2 (as shipped), or GPIO18 (pin 12) with JP2 2-3 → `/dev/pps0` |
-| OLED HS91L02W2C01 (SSD1306, 128x32) | I2C1, pins 3/5, address 0x3C, header J2; `/dev/i2c-1` |
-| ID EEPROM CAT24C32 | ID bus GPIO0/1, 0x50; not used by this software |
+| OLED HS91L02W2C01 (SSD1306, 128x32) | I2C1 GPIO2/3 (pins 3/5) → R12/R11 33 Ω → header J2, address 0x3C; `/dev/i2c-1` |
+| Antenna | L86 switches itself between its internal patch and an external active antenna on the SMA (J3), and powers the active antenna (3.3 V DC out, do not inject DC). Nothing for the Pi to switch. |
+| AADET_N (antenna detect) | L86 pin 8 → R8 1k → GPIO17 (pin 11), TP6; R10 47k pull-up not fitted. **Not read by this software** (see Antenna status) |
+| ID EEPROM CAT24C32 | ID bus GPIO0/1 (pins 27/28), 0x50; not used by this software |
+
+Header pins used: 1/17 3V3 (EEPROM only), 2/4 5V, 3/5 I2C1, 7 PPS (or 12 via
+JP2), 8/10 UART, 11 GPIO17 AADET_N, 27/28 ID EEPROM, GNDs. The 33 Ω series
+resistors on TXD and I2C need no software change.
 
 **JP2 option:** to move PPS to GPIO18 (pin 12), cut JP2 1-2, bridge 2-3 and use
 `dtoverlay=pps-gpio,gpiopin=18`. Nothing else changes. Always write `gpiopin=`
@@ -140,16 +149,34 @@ in `/etc/default/chrony`.
   after chrony; its socket is loopback only). `chrony-wait.service` is not
   enabled by Debian; if enabled it delays boot up to 3 min without GPS.
 
+## Antenna status
+The L86 reports the antenna in its default NMEA output, once per 1 Hz cycle
+(L86 Hardware Design Table 5 and §4.3, Fig. 24): `$GPTXT,01,01,02,ANTSTATUS=OK` (external active
+antenna in use), `OPEN` (none or poor contact: internal patch in use) or
+`SHORT` (shorted: back on the patch). gps-oled reads it from gpsd's
+pass-through NMEA (`?WATCH={"enable":true,"nmea":true}` on
+127.0.0.1:2947; gpsd stays read-only with `-b`, no PMTK writes) and shows
+`ANT OPEN` / `ANT SHORT` for any status but OK seen in the last 10 s. With
+only the internal patch (no SMA antenna) `ANT OPEN` stays on; that is normal.
+By hand: `gpspipe -r | grep ANTSTATUS` (package gpsd-clients).
+
+GPIO17 (AADET_N) is **not read**: the L86 only guarantees 1.3 V for its high
+("no antenna") level, below the Pi's 2.0 V input-high threshold, and GPIO17
+has a pull-down by default on a Pi 4 (BCM2711; Pi 5 not checked), so a high
+may read as low (= antenna OK). Treat it as a hint for bench checks only (`pinctrl get 17`).
+
 ## gps-oled service
 `gps-oled.service` runs as a dynamic unprivileged user in group `i2c`, with no
 capabilities, `DevicePolicy=closed` plus `DeviceAllow=/dev/i2c-1 rw`, a
 read-only system, `@system-service` syscalls, and IPv4/IPv6 to localhost only.
 It reads status with `chronyc -h 127.0.0.1,::1 -c tracking` (UDP 323), because
-chronyd's Unix socket is not open to unprivileged users. If you pass a
+chronyd's Unix socket is not open to unprivileged users, and the antenna status
+from gpsd on TCP 127.0.0.1:2947 (same localhost-only rule). If you pass a
 different `-bus`, change `DeviceAllow=` to match.
 
 ## gps-oled flags
-`-bus /dev/i2c-1 -addr 0x3C -rotate180 -local -status-every 5s -chronyc chronyc`.
+`-bus /dev/i2c-1 -addr 0x3C -rotate180 -local -status-every 5s -chronyc chronyc
+-gpsd 127.0.0.1:2947` (`-gpsd ''` turns the antenna flag off).
 Use `-rotate180` if the text is upside down. Edit `ExecStart` in the unit to set them.
 
 ## Develop
