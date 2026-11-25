@@ -112,8 +112,9 @@ in `/etc/default/chrony`.
   correction over 10 ms to the journal. `maxslewrate` would not help clients:
   chronyd answers with the corrected time while it slews (ntp_core.c,
   LCL_ReadCookedTime).
-- **Clients:** `allow` covers RFC 1918 (10/8, 172.16/12, 192.168/16) and IPv6
-  ULA (fc00::/7) only; edit for your network. `ratelimit interval 1 burst 16`
+- **Clients:** any client may query it: a bare `allow` serves all IPv4 and IPv6
+  addresses. Access control is the firewall's job; restrict UDP 123 there if
+  needed. `ratelimit interval 1 burst 16`
   limits per IP address (hosts behind one NAT share it); `clientloglimit 1048576`
   tracks up to 8192 client addresses.
 - **No `local`:** without GPS, clients must see the server unsynchronised.
