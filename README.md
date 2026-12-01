@@ -81,7 +81,7 @@ Check: `sudo ppstest /dev/pps0`, `gpsmon`, `chronyc sources -v` (want `#* PPS`),
 
 **Calibrate the NMEA offset** once the GPS has a fix: in `chronyc sourcestats`,
 NMEA's offset should be near 0 relative to PPS; if not, add the difference to
-`offset 0.55` in the chrony conf. PPS only pairs with NMEA while that error
+`offset 0.30` in the chrony conf. PPS only pairs with NMEA while that error
 (plus dispersion) stays under 0.4 s.
 
 ## chrony policy (offline stratum 1)
