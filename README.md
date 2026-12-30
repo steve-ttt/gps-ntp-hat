@@ -1,4 +1,6 @@
-# gps-time-sw
+# gps-ntp-hat
+
+![gps-ntp-hat rev C, 3D render](docs/board.png)
 
 Pi-side software for the **gps-ntp-hat rev C** (Quectel L86-M33 GPS + 1PPS, internal patch
 or external active antenna on SMA, 0.91" OLED).
