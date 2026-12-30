@@ -186,3 +186,6 @@ Use `-rotate180` if the text is upside down. Edit `ExecStart` in the unit to set
 ## Open items
 - ID EEPROM contents (HAT vendor/product info, overlay name) are not provided;
   program with the Raspberry Pi `hats` tools (bridge JP1 or pull TP4 low).
+
+## License
+GPL-3.0-or-later. See [LICENSE](LICENSE).
