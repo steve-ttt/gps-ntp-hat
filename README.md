@@ -31,8 +31,17 @@ resistors on TXD and I2C need no software change.
 explicitly: a bare `dtoverlay=pps-gpio` uses GPIO18, which is wrong for the
 shipped JP2 setting.
 
+## Prerequisites
+- Raspberry Pi OS bookworm or later, 64-bit (aarch64) or 32-bit (armv7l,
+  armv6l). Boot settings below are for Pi 4, and for Pi 5, Pi 500 and
+  Compute Module 5.
+- Go 1.22 or later on the build machine, unless you use a prebuilt binary.
+- Network access on the Pi during install only if gpsd, chrony, pps-tools or
+  i2c-tools are missing.
+
 ## Boot config (do this by hand; install.sh does not edit it)
-`/boot/firmware/config.txt`, then reboot:
+`/boot/firmware/config.txt`, then reboot.
+If JP2 is bridged 2-3, use `dtoverlay=pps-gpio,gpiopin=18` instead of `gpiopin=4`.
 
 Pi 4:
 ```
@@ -53,7 +62,7 @@ dtparam=i2c_arm=on
 dtoverlay=pps-gpio,gpiopin=4
 ```
 On a Pi 5, `serial0` is the separate debug UART, so `console=serial0` is fine;
-only `console=ttyAMA0` would clash with the GPS. install.sh masks
+only `console=ttyAMA0` would clash with the GPS; remove it from cmdline.txt if present. install.sh masks
 `serial-getty@ttyAMA0` only.
 
 ## Install (on the Pi)
@@ -74,15 +83,41 @@ restarting anything. Then it masks the serial getty on the GPS UART, enables
 and restarts the services, and warns about missing boot settings (PPS overlay
 with `gpiopin=4` or `18`, I2C, UART, `enable_uart=1` on Pi 4, serial console
 in cmdline.txt) and about an enabled `chrony-wait.service`. Re-running is safe.
-The binary is always `bin/gps-oled-linux-<arch>` from `make cross`.
+The binary is always `bin/gps-oled-linux-<arch>` from `make cross`. Instead of
+building, you can put an already built binary there and make it executable:
+`bin/gps-oled-linux-arm64` for aarch64, or `bin/gps-oled-linux-arm` for armv7l
+and armv6l.
 
 Check: `sudo ppstest /dev/pps0`, `gpsmon`, `chronyc sources -v` (want `#* PPS`),
 `i2cdetect -y 1` (want `3c`), `systemctl status gps-oled`.
 
 **Calibrate the NMEA offset** once the GPS has a fix: in `chronyc sourcestats`,
 NMEA's offset should be near 0 relative to PPS; if not, add the difference to
-`offset 0.30` in the chrony conf. PPS only pairs with NMEA while that error
+`offset 0.30` (the default) in the NMEA line of `system/chrony.conf`, then run
+`sudo ./install.sh` again. PPS only pairs with NMEA while that error
 (plus dispersion) stays under 0.4 s.
+
+## Undo the installation
+There is no uninstall script. To remove it by hand:
+1. Stop and disable our services:
+   `sudo systemctl disable --now gps-oled.service gps-ntp-holdover.timer`
+2. Restore `/etc/default/chrony` and `/etc/default/gpsd` from their earliest
+   `<file>.<timestamp>.bak` backups.
+3. Remove the files install.sh added:
+   `/usr/local/bin/gps-oled`, `/usr/local/sbin/gps-ntp-holdover`,
+   `/etc/systemd/system/gps-oled.service`,
+   `/etc/systemd/system/gps-ntp-holdover.service`,
+   `/etc/systemd/system/gps-ntp-holdover.timer`,
+   `/etc/modules-load.d/gps-ntp-hat-i2c-dev.conf` and
+   `/etc/chrony/gps-ntp-hat.conf`. Then run `sudo systemctl daemon-reload` and
+   `sudo systemctl restart gpsd.service chrony.service`.
+4. Unmask the serial login prompts with
+   `sudo systemctl unmask serial-getty@ttyAMA0.service`, and on a Pi 4 also
+   `sudo systemctl unmask serial-getty@serial0.service`.
+5. Revert the boot config and serial console changes and reboot. On a Pi 4,
+   if you disabled Bluetooth, run `sudo systemctl enable hciuart`.
+
+The apt packages are left installed (chrony replaced systemd-timesyncd).
 
 ## chrony policy (offline stratum 1)
 The Pi has no upstream at all: no internet, no intranet servers. chronyd runs
